@@ -1,0 +1,4 @@
+{
+  "seat_map_view": {"enabled": true, "rollout": 50},
+  "queue_random": {"enabled": true, "rollout": 50}
+}
