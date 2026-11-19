@@ -5,10 +5,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 LOG_FILE = Path(__file__).with_name("monitoring_log.jsonl")
+WAIT_LIMIT_SECONDS = 30
 
 
-def record_event(feature, flag_on, user_id, event_type):
-    """Record one ticket selection event."""
+def record_event(feature, flag_on, user_id, event_type, wait_seconds=None):
+    """Record an event. Supply the elapsed wait once per queue entry."""
     event = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "feature": feature,
@@ -16,6 +17,8 @@ def record_event(feature, flag_on, user_id, event_type):
         "user_id": user_id,
         "event_type": event_type
     }
+    if wait_seconds is not None:
+        event["wait_seconds"] = wait_seconds
 
     with open(LOG_FILE, "a", encoding="utf-8") as f:
         f.write(json.dumps(event) + "\n")
@@ -64,6 +67,7 @@ def get_metrics(feature, flag_on):
     )
 
     max_seats = max(user_counts.values(), default=0)
+    waits = [e["wait_seconds"] for e in events if e.get("wait_seconds") is not None]
 
     return {
         "feature": feature,
@@ -74,6 +78,8 @@ def get_metrics(feature, flag_on):
             len(successes) / attempts * 100, 2
         ) if attempts else 0,
         "duplicate_lock_errors": duplicate_errors,
+        "duplicate_lock_rate": duplicate_errors / attempts * 100 if attempts else 0,
+        "avg_wait_seconds": sum(waits) / len(waits) if waits else None,
         "max_seats_per_account": max_seats,
         "max_seat_share_percent": round(
             max_seats / len(successes) * 100, 2
@@ -81,9 +87,9 @@ def get_metrics(feature, flag_on):
     }
 
 
-def print_report():
+def print_report(features=("seat_map_view", "queue_random")):
     """Print ON/OFF monitoring results."""
-    for feature in ("seat_map_view", "queue_random"):
+    for feature in features:
         for state in (False, True):
             metrics = get_metrics(feature, state)
 
@@ -100,6 +106,14 @@ def print_report():
                 "Duplicate-lock errors:",
                 metrics["duplicate_lock_errors"]
             )
+            print(f"Duplicate-lock error rate: {metrics['duplicate_lock_rate']:.2f}%")
+            if feature == "queue_random":
+                wait = metrics["avg_wait_seconds"]
+                if wait is None:
+                    print("Average wait time: N/A (no samples)")
+                else:
+                    status = "PASS" if wait <= WAIT_LIMIT_SECONDS else "FAIL"
+                    print(f"Average wait time: {wait:.2f} s ({status}, <= {WAIT_LIMIT_SECONDS} s)")
             print(
                 "Max seats per account:",
                 metrics["max_seats_per_account"]
