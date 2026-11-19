@@ -54,4 +54,61 @@ Expected: 12 tests pass.
 | 柯杰辰 | jasonko0607-ux | Developer A | Task 2A: authentication, RBAC |
 | 任玟旗 | Bruce950304 | Developer B | Task 2B/C: Dependabot, secrets, security diagram |
 | 王丞修 | Xiu-D | Designer | Task 3: hypotheses, UI variants |
-| 李羿廷 | Lee-Yi-Ting | Operator/QA | Task 3: toggles, tests, monitoring |# ticket-socket-devops
+| 李羿廷 | Lee-Yi-Ting | Operator/QA | Task 3: toggles, tests, monitoring |
+
+---
+
+# A10：功能開關與安全示範（ticket-socket）
+
+這是 DevSecOps 功能實驗的最小示範，包含兩個功能開關（F1 座位圖視覺化、F2 排隊隨機化）、伺服器端的權限檢查，以及單元測試。這是獨立的示範，尚未接上 ticket-socket 主程式。
+
+## 功能
+
+| 開關 | 功能 | 假設 |
+|---|---|---|
+| `seat_map_view` | 座位圖取代文字列表 | 提高成功選位率 |
+| `queue_random` | 隨機排隊順序取代先到先得 | 降低單一帳號的最大佔座數 |
+
+## 專案結構
+
+```
+flags.json                  # 開關設定（enabled、rollout 百分比）
+flags.py                    # 開關邏輯：雜湊分組與 kill switch
+authz.py                    # 伺服器端的登入與管理員檢查
+seating.py                  # 選位與排隊順序
+test_demo.py                # 單元測試，對應 TC-01 到 TC-10
+.github/workflows/ci.yml    # GitHub Actions：push 時執行測試
+```
+
+## 本機執行
+
+需要 Python 3.10 以上，不需要第三方套件。
+
+```bash
+python -m unittest -v
+```
+
+預期結果：12 個測試通過。
+
+## 設計說明
+
+- **Kill switch**：把 `"enabled": false` 設成關閉，無論 rollout 為多少，所有人都會關閉。
+- **Rollout**：使用者會以「flag 名稱加使用者 ID」做雜湊，分到 0 到 99 的桶子中，同一使用者對同一個 flag 的結果永遠一致。
+- **權限控管**：檢查在伺服器端（`authz.py`）執行。在前端隱藏按鈕不算權限控管。
+- **密鑰**：程式碼中不存放任何密鑰，CI 會從 GitHub Secrets 注入 `SESSION_SECRET`。
+
+## 限制
+
+- 使用者與角色寫死在 `authz.py`，真實系統應改存資料庫。
+- 未實作頻率限制與完整登入（OAuth/OIDC），僅在設計中說明。
+- 開關變更寫入本機檔案，無法在多台伺服器間同步。
+
+## 團隊
+
+| 成員 | GitHub | 角色 | 任務 |
+|---|---|---|---|
+| 戴士傑 | Tai4J | PM | Task 1：團隊、目標、看板 |
+| 柯杰辰 | jasonko0607-ux | Developer A | Task 2A：身分驗證與 RBAC |
+| 任玟旗 | Bruce950304 | Developer B | Task 2B/C：Dependabot、密鑰、安全圖 |
+| 王丞修 | Xiu-D | Designer | Task 3：假設與 UI 變體 |
+| 李羿廷 | Lee-Yi-Ting | Operator/QA | Task 3：開關、測試、監控 |
