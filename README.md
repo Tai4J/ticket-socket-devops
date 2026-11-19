@@ -39,6 +39,7 @@ Expected: 12 tests pass.
   so the same user always gets the same result for the same flag.
 - **Access control**: checks run on the server (`authz.py`). Hiding a button in the UI is not access control.
 - **Secrets**: none are stored in code. CI injects `SESSION_SECRET` from GitHub Secrets.
+- **H2 guardrail**: average wait time must stay under 30 seconds.
 
 ## Limitations
 
