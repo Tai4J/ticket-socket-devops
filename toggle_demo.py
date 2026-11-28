@@ -1,20 +1,18 @@
 
 from flags import is_enabled
-from seating import queue_order
+from seating import queue_order, render_seat_list, render_seat_map
 
 
 def show_seats(flag_on):
     seats = ["A1", "A2", "A3", "B1", "B2", "B3"]
+    sold = ["A2", "B3"]
 
     if flag_on:
         print("F1 ON: Seat Map View")
-        print("       STAGE")
-        print("    [A1] [A2] [A3]")
-        print("    [B1] [B2] [B3]")
+        print(render_seat_map(seats, sold))
     else:
         print("F1 OFF: Text Seat List")
-        for seat in seats:
-            print("Seat:", seat)
+        print(render_seat_list(seats))
 
 
 def show_queue(flag_on):
