@@ -41,6 +41,18 @@ class SeatMapRenderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             seating.render_seat_map(["A1", "hello"])
 
+    def test_special_seat_ids_are_rejected(self):
+        # Column must start at 1 with no leading zero; row must be uppercase
+        for bad in ["A0", "A-1", "A01", "a1", "A", "1A", " A1", "A1 ", "A1\n"]:
+            with self.subTest(seat_id=bad):
+                with self.assertRaises(ValueError):
+                    seating.render_seat_map(["A1", bad])
+
+    def test_valid_multi_letter_row_and_two_digit_column(self):
+        out = seating.render_seat_map(["AA1", "AA12"], sold=["AA12"])
+        self.assertTrue(out.splitlines()[1].startswith("AA [ ]"))
+        self.assertTrue(out.splitlines()[1].endswith("[X]"))
+
     def test_no_seats_returns_empty_string(self):
         self.assertEqual(seating.render_seat_map([]), "")
 
@@ -64,8 +76,7 @@ class SeatListTests(unittest.TestCase):
 
     def test_kill_switch_prints_original_list(self):
         out = seating.render_seats("alice", SEATS, sold=["A2"], flag_config=FLAG_KILLED)
-        self.assertNotIn("[X]", out)
-        self.assertEqual(out.splitlines()[0], "Seat: A1")
+        self.assertEqual(out, "\n".join(f"Seat: {s}" for s in SEATS))
 
     def test_demo_output_unchanged_when_flag_off(self):
         # Exact output printed by toggle_demo.show_seats(False) before this change

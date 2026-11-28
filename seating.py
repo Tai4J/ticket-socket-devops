@@ -5,7 +5,10 @@ import authz
 import flags
 
 SEAT_MAP_FLAG = "seat_map_view"
-SEAT_ID_PATTERN = re.compile(r"^([A-Z]+)(\d+)$")
+# Row = uppercase letters, column = positive integer without leading zeros
+# ("A1", "B12"). Rejects "A0", "A01", "A-1", "a1" so every seat maps to
+# exactly one grid cell.
+SEAT_ID_PATTERN = re.compile(r"^([A-Z]+)([1-9]\d*)$")
 EMPTY_CELL = "[ ]"
 SOLD_CELL = "[X]"
 LEGEND = f"{EMPTY_CELL} available   {SOLD_CELL} sold"
@@ -29,9 +32,9 @@ def render_seat_list(seats):
 
 
 def _parse_seat_id(seat_id):
-    match = SEAT_ID_PATTERN.match(seat_id)
+    match = SEAT_ID_PATTERN.fullmatch(seat_id)  # also rejects "A1\n"
     if not match:
-        raise ValueError(f"invalid seat id: {seat_id!r} (expected e.g. 'A1')")
+        raise ValueError(f"invalid seat id: {seat_id!r} (expected row letters + column from 1, e.g. 'A1')")
     return match.group(1), int(match.group(2))
 
 
