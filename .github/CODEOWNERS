@@ -1,0 +1,33 @@
+# Each line: file pattern, then owners. Later lines take precedence.
+# Each person owns the test file for their own feature.
+
+# Default: PM
+*                          @Tai4J
+
+# Docs and repo settings
+/docs/                     @Tai4J
+/.github/                  @Tai4J
+/.github/dependabot.yml    @Bruce950304
+/.github/workflows/        @Lee-Yi-Ting
+
+# Developer A: authentication and RBAC
+/authz.py                  @jasonko0607-ux
+/users.json                @jasonko0607-ux
+/test_authz_users.py       @jasonko0607-ux
+
+# Developer B: security
+/ratelimit.py              @Bruce950304
+/test_ratelimit.py         @Bruce950304
+
+# Designer: seat selection UI
+/seating.py                @Xiu-D
+/test_seat_map.py          @Xiu-D
+
+# Operator/QA: toggles, tests and monitoring
+/flags.json                @Lee-Yi-Ting
+/flags.py                  @Lee-Yi-Ting
+/toggle_demo.py            @Lee-Yi-Ting
+/monitoring.py             @Lee-Yi-Ting
+/monitoring_experiment.py  @Lee-Yi-Ting
+/test_demo.py              @Lee-Yi-Ting
+/test_monitoring.py        @Lee-Yi-Ting
