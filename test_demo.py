@@ -74,5 +74,73 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(seating.queue_order(users, flag_on, seed=1), users)
 
 
+class EdgeCaseTests(unittest.TestCase):
+
+    USERS = ["alice", "bob"] + [f"user{i}" for i in range(100)]
+
+    def test_rollout_zero_all_users_disabled(self):  # TC-11
+        for feature in ("seat_map_view", "queue_random"):
+            config = {
+                feature: {"enabled": True, "rollout": 0}
+            }
+
+            for user in self.USERS:
+                with self.subTest(feature=feature, user=user):
+                    self.assertFalse(
+                        flags.is_enabled(feature, user, config)
+                    )
+
+    def test_rollout_full_all_users_enabled(self):  # TC-12
+        for feature in ("seat_map_view", "queue_random"):
+            config = {
+                feature: {"enabled": True, "rollout": 100}
+            }
+
+            for user in self.USERS:
+                with self.subTest(feature=feature, user=user):
+                    self.assertTrue(
+                        flags.is_enabled(feature, user, config)
+                    )
+
+    def test_empty_queue_on_and_off(self):  # TC-13
+        for flag_on in (True, False):
+            with self.subTest(flag_on=flag_on):
+                self.assertEqual(
+                    seating.queue_order([], flag_on=flag_on, seed=1),
+                    []
+                )
+
+    def test_unknown_user_is_rejected(self):  # TC-14
+        unknown_user = "nonexistent_user"
+
+        with self.subTest(check="require_login"):
+            with self.assertRaises(PermissionError):
+                authz.require_login(unknown_user)
+
+        with self.subTest(check="require_admin"):
+            with self.assertRaises(PermissionError):
+                authz.require_admin(unknown_user)
+
+        with self.subTest(check="select_seat"):
+            with self.assertRaises(PermissionError):
+                seating.select_seat(unknown_user, "A1")
+
+    def test_kill_switch_overrides_all_rollout_values(self):  # TC-15
+        for feature in ("seat_map_view", "queue_random"):
+            for rollout in range(101):
+                config = {
+                    feature: {"enabled": False, "rollout": rollout}
+                }
+
+                for user in self.USERS:
+                    with self.subTest(
+                        feature=feature, rollout=rollout, user=user
+                    ):
+                        self.assertFalse(
+                            flags.is_enabled(feature, user, config)
+                        )
+
+
 if __name__ == "__main__":
     unittest.main()
+
