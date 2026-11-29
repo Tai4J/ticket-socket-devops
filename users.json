@@ -1,0 +1,6 @@
+{
+  "users": {
+    "alice": {"role": "user"},
+    "bob": {"role": "admin"}
+  }
+}
