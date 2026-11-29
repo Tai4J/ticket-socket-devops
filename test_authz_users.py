@@ -19,6 +19,12 @@ class UsersJsonTests(unittest.TestCase):
             f.write(text)
         return path
 
+    def test_known_user_can_log_in(self):
+        self.assertEqual(authz.require_login("alice"), "alice")
+
+    def test_admin_passes_admin_check(self):
+        authz.require_admin("bob")  # must not raise
+
     def test_unknown_user_is_rejected(self):
         with self.assertRaises(PermissionError):
             authz.require_login("mallory")
@@ -55,6 +61,22 @@ class UsersJsonTests(unittest.TestCase):
         with mock.patch.object(authz, "USERS_FILE", bad):
             with self.assertLogs("authz", level="WARNING"):
                 self.assertEqual(authz.load_roles(), {})
+                with self.assertRaises(PermissionError):
+                    authz.require_login("alice")
+
+    def test_entry_without_role_rejects_everyone(self):
+        bad = self.write_users_file(
+            '{"users": {"bob": {"role": "admin"}, "eve": {}}}'
+        )
+        with mock.patch.object(authz, "USERS_FILE", bad):
+            with self.assertLogs("authz", level="WARNING"):
+                with self.assertRaises(PermissionError):
+                    authz.require_admin("bob")
+
+    def test_admin_check_reads_file_once(self):
+        with mock.patch.object(authz, "load_roles", wraps=authz.load_roles) as spy:
+            authz.require_admin("bob")
+        self.assertEqual(spy.call_count, 1)
 
 
 if __name__ == "__main__":

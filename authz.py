@@ -26,15 +26,21 @@ def load_roles(path=None):
         return {}
 
 
-def require_login(user):
-    if user is None or user not in load_roles():
+def _check_login(user, roles):
+    if user is None or user not in roles:
         raise PermissionError("login required")
     return user
 
 
+def require_login(user):
+    return _check_login(user, load_roles())
+
+
 def require_admin(user):
-    require_login(user)
-    if load_roles().get(user) != "admin":
+    # Read users.json once, then use the same roles for both checks
+    roles = load_roles()
+    _check_login(user, roles)
+    if roles[user] != "admin":
         raise PermissionError("admin role required")
 
 
