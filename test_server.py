@@ -8,8 +8,13 @@ import server
 from server import CommandError, SeatBook, handle_command
 
 
-def new_session(name="guest@test"):
-    return {"user": None, "guest_id": name, "closing": False}
+def new_session(name="guest@test", user=None):
+    return {"user": user, "guest_id": name, "closing": False}
+
+
+def logged_in_session(user="alice", name="guest@test"):
+    # Since #24, SELECT needs a logged-in user. alice and bob are in users.json.
+    return new_session(name, user=user)
 
 
 class SeatBookTest(unittest.TestCase):
@@ -85,18 +90,20 @@ class SeatBookTest(unittest.TestCase):
 class HandleCommandTest(unittest.TestCase):
     def setUp(self):
         self.book = SeatBook(rows=1, cols=3)   # A1-A3
-        self.session = new_session()
+        self.session = logged_in_session("alice")
 
     def run_cmd(self, line, session=None):
         return handle_command(self.book, session or self.session, line)
 
     def test_select_ok_then_taken(self):
         self.assertEqual(self.run_cmd("SELECT A1"), "OK A1")
-        self.assertEqual(self.run_cmd("SELECT A1", new_session("guest@other")), "ERR taken")
+        other = logged_in_session("bob", "guest@other")
+        self.assertEqual(self.run_cmd("SELECT A1", other), "ERR taken")
 
-    def test_select_uses_guest_id_as_owner(self):
+    def test_select_uses_logged_in_user_as_owner(self):
+        # Before #24 the owner was the guest ID; now it is the logged-in user
         self.run_cmd("SELECT A2")
-        self.assertEqual(self.book.sold(), {"A2": "guest@test"})
+        self.assertEqual(self.book.sold(), {"A2": "alice"})
 
     def test_select_bad_arguments(self):
         self.assertEqual(self.run_cmd("SELECT"), "ERR invalid")
@@ -154,8 +161,13 @@ class ServerSmokeTest(unittest.TestCase):
         thread = threading.Thread(target=srv.serve_forever, daemon=True)
         thread.start()
         try:
-            with socket.create_connection(srv.server_address, timeout=5) as conn:
+            with socket.create_connection(srv.server_address, timeout=5) as conn, \
+                    mock.patch.object(server.authz, "verify_login", return_value=True):
+                # Password checks are tested in test_login.py; here we only
+                # need a logged-in connection
                 f = conn.makefile("rw", encoding="utf-8", newline="\n")
+                f.write("LOGIN alice x\n"); f.flush()
+                self.assertEqual(f.readline().strip(), "OK alice")
                 f.write("SELECT A1\n"); f.flush()
                 self.assertEqual(f.readline().strip(), "OK A1")
                 f.write("QUIT\n"); f.flush()
