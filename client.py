@@ -20,7 +20,8 @@ import sys
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 9000
 DEFAULT_TIMEOUT = 5.0          # seconds to wait for a reply before giving up
-MAX_LINE_BYTES = 1024          # must match server.py, newline included
+MAX_LINE_BYTES = 1024          # server limit; we count the newline too, so
+                               # lines fit both the old and the new server rule
 END_MARKER = "END"
 MULTI_LINE_COMMANDS = {"LIST", "SOLD"}   # "OK", body lines, then "END"
 
@@ -35,6 +36,7 @@ ERROR_MESSAGES = {
     "unknown command": "伺服器還不支援這個指令",
     "empty": "沒有輸入指令",
     "line too long": "輸入太長，伺服器已中斷連線",
+    "internal": "伺服器內部錯誤，請再試一次；一直發生請通知工作人員",
 }
 
 MENU = """

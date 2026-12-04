@@ -158,6 +158,7 @@ class ErrorMessageTest(unittest.TestCase):
             "ERR unknown command": "不支援",
             "ERR empty": "沒有輸入",
             "ERR line too long": "輸入太長",
+            "ERR internal": "伺服器內部錯誤",
         }
         for line, phrase in expected.items():
             with self.subTest(line=line):
