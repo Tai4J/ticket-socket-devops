@@ -20,10 +20,10 @@ Page 10 is reserved for next week's website. The Designer owns the visual design
 
 Port 9000 is taken by a system service on some Windows machines, so the demo uses 9100.
 
-Terminal 1 (server):
+Terminal 1 (server). The select limit is lowered to 2 per 10 seconds so the rate limit is easy to show by hand (the default is 5):
 
 ```powershell
-$env:TICKET_PORT=9100; python server.py
+$env:TICKET_PORT=9100; $env:TICKET_SELECT_LIMIT=2; python server.py
 ```
 
 Terminals 2 and 3 (two clients):
@@ -32,13 +32,17 @@ Terminals 2 and 3 (two clients):
 $env:TICKET_PORT=9100; python client.py
 ```
 
-1. Both clients choose `2` (view seats): one shows the seat map, the other the list (seat_map_view buckets by user).
-2. Both choose `3` and enter `A3` → one gets "選位成功：A3" (seat booked), the other "座位已被選走" (seat already taken).
-3. Choose `2` again → A3 now shows `[X]`.
-4. Enter `Z9` → "座位格式錯誤" (invalid seat format).
-5. After #24: `1` to log in; an admin chooses `4` to see the sold list, a normal user gets "沒有權限" (no permission).
-6. After #25: select repeatedly in a fast loop → "操作太頻繁" (too many requests).
-7. `5` to quit.
+Demo users in users.json: alice (user, sees the list), carol (user, sees the seat map), bob (admin). Get the demo passwords from the PM; they are not in the repo.
+
+1. Client 2 chooses `3` before logging in → "請先登入" (please log in first).
+2. Client 2 logs in as alice, client 3 as carol (`1`).
+3. Both choose `2` (view seats): carol sees the seat map, alice the list (seat_map_view buckets by user).
+4. Both choose `3` and enter `A3` → one gets "選位成功：A3" (seat booked), the other "座位已被選走" (seat already taken).
+5. carol chooses `2` again → A3 now shows `[X]`.
+6. Enter `Z9` → "座位格式錯誤" (invalid seat format).
+7. alice chooses `3` three times within 10 seconds → by the third try she gets "操作太頻繁" (too many requests). Failed selects count too.
+8. alice chooses `4` → "沒有權限" (no permission). Client 3 logs in again as bob (`1`) and chooses `4` → the sold list.
+9. `5` to quit.
 
 Backup plan: if the live demo fails, switch to pre-recorded screenshots (same steps).
 

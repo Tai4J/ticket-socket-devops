@@ -1,12 +1,49 @@
+import json
+import os
 import socket
+import tempfile
 import threading
 import unittest
 from unittest import mock
 
+import authz
 import client
 import server
 from client import Connection, LineTooLong, Menu, ServerClosed, send_command
+from ratelimit import RateLimiter
 from server import SeatBook, TicketServer
+from test_ratelimit_server import use_fresh_select_limiter
+
+# Test-only passwords. They exist only in the temporary users.json made by
+# use_test_users(), never in the real users.json.
+PASSWORDS = {"alice": "alice-test-pw", "bob": "bob-test-pw"}
+ROLES = {"alice": "user", "bob": "admin"}
+
+
+def use_test_users(test):
+    """Point the server at a temporary users.json (alice = user, bob = admin)."""
+    # Fewer hash rounds in tests only, so each LOGIN is fast. Real logins
+    # still use authz.ITERATIONS; test_login.py covers the real setting.
+    rounds = mock.patch.object(authz, "ITERATIONS", 1_000)
+    rounds.start()
+    test.addCleanup(rounds.stop)
+    tmp = tempfile.TemporaryDirectory()
+    test.addCleanup(tmp.cleanup)
+    users = {}
+    for name, role in ROLES.items():
+        salt, password_hash = authz.hash_password(PASSWORDS[name])
+        users[name] = {"role": role, "salt": salt, "password_hash": password_hash}
+    path = os.path.join(tmp.name, "users.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"users": users}, f)
+    patcher = mock.patch.dict(os.environ, {authz.USERS_FILE_ENV: path})
+    patcher.start()
+    test.addCleanup(patcher.stop)
+
+
+def password_for(user):
+    """A password_func for Menu that answers with the user's test password."""
+    return lambda prompt="": PASSWORDS[user]
 
 
 class RunningServer:
@@ -34,27 +71,44 @@ class RunningServer:
 
 
 class ServerTestCase(unittest.TestCase):
-    """Each test gets a fresh 1x3 hall (A1-A3) and its own server."""
+    """Each test gets a fresh 1x3 hall (A1-A3), its own server, test users
+    and its own SELECT rate limiter."""
 
     def setUp(self):
+        use_test_users(self)
+        use_fresh_select_limiter(self)
         self.book = SeatBook(rows=1, cols=3)
         self.running = RunningServer(self.book).__enter__()
         self.addCleanup(self.running.__exit__, None, None, None)
 
-    def connect(self):
+    def connect(self, user=None):
+        """Open a connection; if user is given, log in as that user first."""
         conn = self.running.connect()
         self.addCleanup(conn.close)
+        if user is not None:
+            self.assertEqual(send_command(conn, f"LOGIN {user} {PASSWORDS[user]}"),
+                             [f"OK {user}"])
         return conn
 
 
 class SendCommandTest(ServerTestCase):
     def test_select_returns_single_line(self):
-        conn = self.connect()
+        conn = self.connect("alice")
         self.assertEqual(send_command(conn, "SELECT A1"), ["OK A1"])
         self.assertEqual(send_command(conn, "SELECT a2"), ["OK A2"])
 
-    def test_list_view_reads_until_end(self):
+    def test_select_as_guest_needs_login(self):
         conn = self.connect()
+        self.assertEqual(send_command(conn, "SELECT A1"), ["ERR login required"])
+        self.assertEqual(self.book.sold(), {})
+
+    def test_wrong_password(self):
+        conn = self.connect()
+        self.assertEqual(send_command(conn, "LOGIN alice nope"), ["ERR auth"])
+        self.assertEqual(send_command(conn, "SELECT A1"), ["ERR login required"])
+
+    def test_list_view_reads_until_end(self):
+        conn = self.connect("alice")
         send_command(conn, "SELECT A2")
         with mock.patch.object(server.flags, "is_enabled", return_value=False):
             reply = send_command(conn, "LIST")
@@ -62,7 +116,7 @@ class SendCommandTest(ServerTestCase):
         self.assertEqual(client.body_of(reply), ["Seat: A1", "Seat: A3"])
 
     def test_map_view_keeps_blank_line_and_legend(self):
-        conn = self.connect()
+        conn = self.connect("alice")
         send_command(conn, "SELECT A2")
         with mock.patch.object(server.flags, "is_enabled", return_value=True):
             reply = send_command(conn, "LIST")
@@ -75,7 +129,7 @@ class SendCommandTest(ServerTestCase):
         self.assertEqual(send_command(conn, "SELECT A1"), ["OK A1"])
 
     def test_list_when_sold_out_has_empty_body(self):
-        conn = self.connect()
+        conn = self.connect("alice")
         for seat in ["A1", "A2", "A3"]:
             send_command(conn, f"SELECT {seat}")
         with mock.patch.object(server.flags, "is_enabled", return_value=False):
@@ -84,19 +138,35 @@ class SendCommandTest(ServerTestCase):
         self.assertEqual(client.body_of(reply), [])
 
     def test_errors_come_back_as_single_lines(self):
-        conn = self.connect()
+        conn = self.connect("alice")
         self.assertEqual(send_command(conn, "SELECT Z9"), ["ERR invalid"])
         self.assertEqual(send_command(conn, "DANCE"), ["ERR unknown command"])
         self.assertEqual(send_command(conn, ""), ["ERR empty"])
         # ERR on a multi-line command is not followed by END.
-        self.assertEqual(send_command(conn, "SOLD"), ["ERR unknown command"])
+        self.assertEqual(send_command(conn, "SOLD"), ["ERR forbidden"])
         self.assertEqual(send_command(conn, "SELECT A3"), ["OK A3"])
 
+    def test_sold_for_admin_reads_until_end(self):
+        send_command(self.connect("alice"), "SELECT A1")
+        admin = self.connect("bob")
+        send_command(admin, "SELECT A3")
+        self.assertEqual(send_command(admin, "SOLD"), ["OK", "A1 alice", "A3 bob", "END"])
+        # The next command still lines up with its own reply.
+        self.assertEqual(send_command(admin, "SELECT A2"), ["OK A2"])
+
+    def test_rate_limited_select_books_nothing(self):
+        use_fresh_select_limiter(self, RateLimiter(2, 60))
+        conn = self.connect("alice")
+        self.assertEqual(send_command(conn, "SELECT A1"), ["OK A1"])
+        self.assertEqual(send_command(conn, "SELECT A2"), ["OK A2"])
+        self.assertEqual(send_command(conn, "SELECT A3"), ["ERR rate limited"])
+        self.assertNotIn("A3", self.book.sold())
+
     def test_two_clients_same_seat_only_one_wins(self):
-        alice, bob = self.connect(), self.connect()
+        alice, bob = self.connect("alice"), self.connect("bob")
         self.assertEqual(send_command(alice, "SELECT A1"), ["OK A1"])
         self.assertEqual(send_command(bob, "SELECT A1"), ["ERR taken"])
-        self.assertEqual(list(self.book.sold()), ["A1"])
+        self.assertEqual(self.book.sold(), {"A1": "alice"})
 
     def test_quit_then_server_closes(self):
         conn = self.connect()
@@ -105,7 +175,7 @@ class SendCommandTest(ServerTestCase):
             send_command(conn, "LIST")
 
     def test_line_break_is_refused_before_sending(self):
-        conn = self.connect()
+        conn = self.connect("alice")
         for line in ["SELECT A1\nSELECT A2", "SELECT A1\r"]:
             with self.subTest(line=line):
                 with self.assertRaises(ValueError):
@@ -114,7 +184,7 @@ class SendCommandTest(ServerTestCase):
         self.assertEqual(send_command(conn, "SELECT A1"), ["OK A1"])
 
     def test_too_long_line_is_refused_and_connection_survives(self):
-        conn = self.connect()
+        conn = self.connect("alice")
         with self.assertRaises(LineTooLong):
             send_command(conn, "SELECT " + "A" * client.MAX_LINE_BYTES)
         self.assertEqual(send_command(conn, "SELECT A1"), ["OK A1"])
@@ -209,39 +279,61 @@ def scripted(answers):
 
 
 class MenuWithServerTest(ServerTestCase):
-    def run_menu(self, answers, conn=None):
+    def run_menu(self, answers, user="alice"):
         out = []
-        menu = Menu(conn or self.connect(), input_func=scripted(answers),
-                    output=out.append, password_func=lambda prompt="": "secret")
+        menu = Menu(self.connect(), input_func=scripted(answers),
+                    output=out.append, password_func=password_for(user))
         finished = menu.run()
         return finished, "\n".join(str(o) for o in out)
 
-    def test_see_seats_select_and_quit(self):
+    def test_login_see_seats_select_and_quit(self):
         with mock.patch.object(server.flags, "is_enabled", return_value=False):
-            finished, text = self.run_menu(["2", "3", "a1", "2", "5"])
+            finished, text = self.run_menu(["1", "alice", "2", "3", "a1", "2", "5"])
         self.assertTrue(finished)
+        self.assertIn("登入成功：alice", text)
         self.assertIn("Seat: A1", text)
         self.assertIn("選位成功：A1", text)
-        self.assertEqual(self.book.sold(), {"A1": mock.ANY})
+        self.assertEqual(self.book.sold(), {"A1": "alice"})
         self.assertIn("再見", text)
 
+    def test_select_before_login_asks_to_log_in(self):
+        _, text = self.run_menu(["3", "A1", "5"])
+        self.assertIn("請先登入", text)
+        self.assertEqual(self.book.sold(), {})
+
+    def test_wrong_password(self):
+        out = []
+        menu = Menu(self.connect(), input_func=scripted(["1", "alice", "5"]),
+                    output=out.append, password_func=lambda prompt="": "nope")
+        menu.run()
+        self.assertIn("帳號或密碼錯誤", "\n".join(out))
+        self.assertIsNone(menu.user)
+
     def test_seat_already_taken_by_other_client(self):
-        other = self.connect()
-        send_command(other, "SELECT A2")
-        _, text = self.run_menu(["3", "A2", "5"])
+        send_command(self.connect("bob"), "SELECT A2")
+        _, text = self.run_menu(["1", "alice", "3", "A2", "5"])
         self.assertIn("座位已被選走", text)
 
     def test_bad_input_is_handled(self):
-        _, text = self.run_menu(["9", "3", "", "3", "Z9", "5"])
+        _, text = self.run_menu(["1", "alice", "9", "3", "", "3", "Z9", "5"])
         self.assertIn("無效的選項", text)
         self.assertIn("請輸入座位", text)
         self.assertIn("座位格式錯誤", text)
         self.assertEqual(self.book.sold(), {})
 
-    def test_login_before_server_supports_it(self):
-        _, text = self.run_menu(["1", "alice", "5"])
-        self.assertIn("伺服器還不支援", text)
-        self.assertNotIn("登入成功", text)
+    def test_sold_list_for_admin_only(self):
+        send_command(self.connect("alice"), "SELECT A1")
+        _, admin_text = self.run_menu(["1", "bob", "4", "5"], user="bob")
+        self.assertIn("A1 alice", admin_text)
+        _, user_text = self.run_menu(["1", "alice", "4", "5"])
+        self.assertIn("沒有權限", user_text)
+
+    def test_selecting_too_fast_is_rate_limited(self):
+        use_fresh_select_limiter(self, RateLimiter(1, 60))
+        _, text = self.run_menu(["1", "alice", "3", "A1", "3", "A2", "5"])
+        self.assertIn("選位成功：A1", text)
+        self.assertIn("操作太頻繁", text)
+        self.assertEqual(self.book.sold(), {"A1": "alice"})
 
     def test_end_of_input_quits_cleanly(self):
         finished, text = self.run_menu(["2"])         # then EOF (Ctrl+Z / Ctrl+D)
@@ -262,7 +354,8 @@ class FakeServer:
 
 
 class MenuWithFakeServerTest(unittest.TestCase):
-    """Commands from #24 and #25 that the real server does not have yet."""
+    """Canned replies, so each reply shape is tested exactly, including ones
+    the real server is hard to make send (e.g. a non-protocol reply)."""
 
     def run_menu(self, answers, replies, password="secret"):
         fake = FakeServer(replies)
@@ -349,14 +442,18 @@ class MainTest(unittest.TestCase):
         self.assertIn("設定錯誤", out[0])
 
     def test_full_session_against_real_server(self):
+        use_test_users(self)
+        use_fresh_select_limiter(self)
         with RunningServer(SeatBook(rows=1, cols=3)) as running:
             host, port = running.address
             out = []
             code = client.main(["--host", host, "--port", str(port)],
-                               input_func=scripted(["3", "A3", "5"]), output=out.append)
+                               input_func=scripted(["1", "alice", "3", "A3", "5"]),
+                               output=out.append, password_func=password_for("alice"))
         self.assertEqual(code, 0)
         text = "\n".join(out)
         self.assertIn(f"已連線到 {host}:{port}", text)
+        self.assertIn("登入成功：alice", text)
         self.assertIn("選位成功：A3", text)
 
     def test_server_stops_during_session(self):
