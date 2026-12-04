@@ -21,6 +21,7 @@ How to add a command (for #24, #25 and later work):
     Raise CommandError("code") to send "ERR code" back.
 """
 
+import logging
 import os
 import re
 import socketserver
@@ -34,6 +35,8 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 9000
 MAX_LINE_BYTES = 1024  # longer lines are rejected, so one client cannot eat memory
 END_MARKER = "END"     # ends a multi-line response (LIST)
+
+log = logging.getLogger("ticket.server")
 
 
 class CommandError(Exception):
@@ -117,6 +120,8 @@ def cmd_list(book, session, args):
 
 
 def cmd_select(book, session, args):
+    # Order of checks (agreed in PR #28 review):
+    #   1. login required (#24)  2. rate limit (#25)  3. arguments  4. booking
     if len(args) != 1:
         raise CommandError("invalid")
     seat = book.book(args[0], current_user(session))
@@ -148,6 +153,11 @@ def handle_command(book, session, line):
         return command(book, session, args)
     except CommandError as err:
         return f"ERR {err.code}"
+    except Exception:
+        # A bug in one command must not kill the connection without a reply.
+        # The client gets ERR internal; the traceback goes to the server log.
+        log.exception("command %s failed", name)
+        return "ERR internal"
 
 
 # --------------------------------------------------------------------------
@@ -159,10 +169,12 @@ class Handler(socketserver.StreamRequestHandler):
         host, port = self.client_address[:2]
         session = {"user": None, "guest_id": f"guest@{host}:{port}", "closing": False}
         while not session["closing"]:
-            raw = self.rfile.readline(MAX_LINE_BYTES + 1)
+            # Read one byte more than allowed (plus room for \r\n), so we can
+            # tell "exactly at the limit" from "too long".
+            raw = self.rfile.readline(MAX_LINE_BYTES + 3)
             if not raw:
                 break                                   # client disconnected
-            if len(raw) > MAX_LINE_BYTES:
+            if len(raw.rstrip(b"\r\n")) > MAX_LINE_BYTES:
                 self.send("ERR line too long")
                 break
             line = raw.decode("utf-8", errors="replace").strip()

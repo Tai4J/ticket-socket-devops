@@ -110,6 +110,12 @@ class HandleCommandTest(unittest.TestCase):
         self.assertEqual(self.run_cmd("DANCE"), "ERR unknown command")
         self.assertEqual(self.run_cmd("   "), "ERR empty")
 
+    def test_unexpected_error_returns_err_internal(self):
+        # e.g. flags.json without "rollout" (#22) makes is_enabled raise KeyError
+        with mock.patch.object(server.flags, "is_enabled", side_effect=KeyError("rollout")), \
+                self.assertLogs("ticket.server", level="ERROR"):
+            self.assertEqual(self.run_cmd("LIST"), "ERR internal")
+
     def test_quit_marks_session_closing(self):
         self.assertEqual(self.run_cmd("QUIT"), "OK bye")
         self.assertTrue(self.session["closing"])
@@ -147,23 +153,37 @@ class AddressFromEnvTest(unittest.TestCase):
 
 
 class ServerSmokeTest(unittest.TestCase):
-    """One real TCP round trip. Full multi-client tests are in #27."""
+    """Real TCP round trips. Full multi-client tests are in #27."""
+
+    def setUp(self):
+        self.srv = server.TicketServer(("127.0.0.1", 0), SeatBook(rows=1, cols=2))
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+    def ask(self, payload):
+        with socket.create_connection(self.srv.server_address, timeout=5) as conn:
+            conn.sendall(payload)
+            return conn.makefile("r", encoding="utf-8").readline().strip()
+
+    def test_line_at_limit_is_accepted(self):
+        line = "X" * server.MAX_LINE_BYTES
+        self.assertEqual(self.ask((line + "\r\n").encode()), "ERR unknown command")
+
+    def test_line_over_limit_is_rejected(self):
+        line = "X" * (server.MAX_LINE_BYTES + 1)
+        self.assertEqual(self.ask((line + "\n").encode()), "ERR line too long")
 
     def test_select_and_quit_over_tcp(self):
-        srv = server.TicketServer(("127.0.0.1", 0), SeatBook(rows=1, cols=2))
-        thread = threading.Thread(target=srv.serve_forever, daemon=True)
-        thread.start()
-        try:
-            with socket.create_connection(srv.server_address, timeout=5) as conn:
-                f = conn.makefile("rw", encoding="utf-8", newline="\n")
-                f.write("SELECT A1\n"); f.flush()
-                self.assertEqual(f.readline().strip(), "OK A1")
-                f.write("QUIT\n"); f.flush()
-                self.assertEqual(f.readline().strip(), "OK bye")
-                self.assertEqual(f.readline(), "")   # server closed the connection
-        finally:
-            srv.shutdown()
-            srv.server_close()
+        with socket.create_connection(self.srv.server_address, timeout=5) as conn:
+            f = conn.makefile("rw", encoding="utf-8", newline="\n")
+            f.write("SELECT A1\n"); f.flush()
+            self.assertEqual(f.readline().strip(), "OK A1")
+            f.write("QUIT\n"); f.flush()
+            self.assertEqual(f.readline().strip(), "OK bye")
+            self.assertEqual(f.readline(), "")   # server closed the connection
 
 
 if __name__ == "__main__":
