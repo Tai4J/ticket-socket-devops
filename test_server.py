@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 
 import server
+from test_ratelimit_server import use_fresh_select_limiter
 from server import CommandError, SeatBook, handle_command
 
 
@@ -91,6 +92,7 @@ class HandleCommandTest(unittest.TestCase):
     def setUp(self):
         self.book = SeatBook(rows=1, cols=3)   # A1-A3
         self.session = logged_in_session("alice")
+        use_fresh_select_limiter(self)
 
     def run_cmd(self, line, session=None):
         return handle_command(self.book, session or self.session, line)
@@ -155,6 +157,9 @@ class AddressFromEnvTest(unittest.TestCase):
 
 class ServerSmokeTest(unittest.TestCase):
     """One real TCP round trip. Full multi-client tests are in #27."""
+
+    def setUp(self):
+        use_fresh_select_limiter(self)
 
     def test_select_and_quit_over_tcp(self):
         srv = server.TicketServer(("127.0.0.1", 0), SeatBook(rows=1, cols=2))

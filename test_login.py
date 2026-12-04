@@ -8,6 +8,7 @@ from unittest import mock
 
 import authz
 import server
+from test_ratelimit_server import use_fresh_select_limiter
 from server import SeatBook, handle_command
 
 # Test-only passwords. They exist only in the temporary users.json below,
@@ -43,6 +44,7 @@ class UsersFileMixin:
         patcher = mock.patch.dict(os.environ, {authz.USERS_FILE_ENV: self.users_path})
         patcher.start()
         self.addCleanup(patcher.stop)
+        use_fresh_select_limiter(self)
 
     def tearDown(self):
         self.tmp.cleanup()
