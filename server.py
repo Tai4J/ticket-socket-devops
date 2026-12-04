@@ -33,11 +33,27 @@ import threading
 import authz
 import flags
 import seating
+from ratelimit import RateLimiter
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 9000
 MAX_LINE_BYTES = 1024  # longer lines are rejected, so one client cannot eat memory
 END_MARKER = "END"     # ends a multi-line response (LIST)
+
+# Rate limit for SELECT (#25). Override with environment variables.
+DEFAULT_SELECT_LIMIT = 5     # at most 5 SELECT ...
+DEFAULT_SELECT_WINDOW = 10   # ... per 10 seconds, per user
+
+
+def select_limiter_from_env():
+    """Build the SELECT rate limiter from TICKET_SELECT_LIMIT / _WINDOW."""
+    limit = int(os.environ.get("TICKET_SELECT_LIMIT", DEFAULT_SELECT_LIMIT))
+    window = float(os.environ.get("TICKET_SELECT_WINDOW", DEFAULT_SELECT_WINDOW))
+    return RateLimiter(limit, window)
+
+
+# One limiter shared by all connections, so reconnecting does not reset it.
+SELECT_LIMITER = select_limiter_from_env()
 
 
 class CommandError(Exception):
@@ -145,7 +161,9 @@ def cmd_login(book, session, args):
 
 
 def cmd_select(book, session, args):
-    logged_in_user(session)
+    user = logged_in_user(session)
+    if not SELECT_LIMITER.allow(user):
+        raise CommandError("rate limited")
     if len(args) != 1:
         raise CommandError("invalid")
     seat = book.book(args[0], current_user(session))
