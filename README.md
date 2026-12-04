@@ -11,6 +11,7 @@ Each course assignment adds a new practice to this repo. Assignment notes live i
 |---|---|---|
 | A10 | Feature toggles and security demo | [docs/A10.md](docs/A10.md) · [code at tag `a10`](https://github.com/Tai4J/ticket-socket-devops/tree/a10) |
 | A11 | Pull requests and code reviews | [docs/A11.md](docs/A11.md) |
+| A12 | Term project progress: TCP server | [docs/A12.md](docs/A12.md) |
 
 ## Quick start
 
@@ -26,6 +27,7 @@ python -m unittest -v
 flags.json / flags.py      # feature flags: hash-based rollout and kill switch
 authz.py                   # server-side login and admin checks
 seating.py                 # seat selection and queue ordering
+server.py                  # TCP server: SeatBook, commands, one thread per client
 monitoring.py              # guardrail metrics for queue experiments
 test_*.py                  # unit tests
 docs/                      # notes for each assignment
