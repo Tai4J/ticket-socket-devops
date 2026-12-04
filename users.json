@@ -1,6 +1,7 @@
 {
   "users": {
-    "alice": {"role": "user"},
-    "bob": {"role": "admin"}
+    "alice": {"role": "user", "salt": "030d12f59dd2b0e686d511c774371d86", "password_hash": "6b4b3106aa059c34b3051eda43690a0a7c28c4f4b19c3eae29d272685d9dd78d"},
+    "bob": {"role": "admin", "salt": "117a6017b51c9d7c482394e5528ba4eb", "password_hash": "50c1f68a8e5aa9b741873eab35d4b1211e36e9006c466861b2c07f85b32ed03c"},
+    "carol": {"role": "user", "salt": "9ce392f20034c8d162fe03ead669149f", "password_hash": "347e6e1e6167f6b02bdce4dddebe48969466ea7fa31d3223c2c639c6ef0b73d4"}
   }
 }

@@ -5,7 +5,10 @@ Run:  python server.py
 
 Protocol (one command per line, UTF-8; see docs/A12.md):
     LIST            -> OK, seat lines, then END
-    SELECT <seat>   -> OK <seat> | ERR taken | ERR invalid
+    LOGIN <user> <password> -> OK <user> | ERR auth | ERR invalid
+    SELECT <seat>   -> OK <seat> | ERR taken | ERR invalid | ERR login required
+    SOLD            -> OK, "<seat> <user>" lines, then END (admin only)
+                       | ERR login required | ERR forbidden
     QUIT            -> OK bye, then the server closes the connection
 
 The design follows the Java version from the Information Networks project
@@ -27,6 +30,7 @@ import socketserver
 import string
 import threading
 
+import authz
 import flags
 import seating
 
@@ -99,8 +103,8 @@ class SeatBook:
 # --------------------------------------------------------------------------
 
 def current_user(session):
-    """Who is sending this command. Until LOGIN exists (#24) every connection
-    is a guest named after its address, so the lock can still be tested."""
+    """Who is sending this command: the logged-in user, or before LOGIN a
+    guest named after the connection's address (LIST works without login)."""
     return session.get("user") or session["guest_id"]
 
 
@@ -116,11 +120,46 @@ def cmd_list(book, session, args):
     return "\n".join(["OK", body, END_MARKER]) if body else "\n".join(["OK", END_MARKER])
 
 
+def logged_in_user(session):
+    """Return the logged-in user, or raise CommandError('login required').
+
+    authz.py checks users.json again, so a user removed from the file
+    after logging in is rejected too (fail closed).
+    """
+    try:
+        return authz.require_login(session.get("user"))
+    except PermissionError:
+        raise CommandError("login required") from None
+
+
+def cmd_login(book, session, args):
+    if len(args) != 2:
+        raise CommandError("invalid")
+    user, password = args
+    # Same reply for "no such user" and "wrong password", so the reply does
+    # not tell an attacker which user names exist
+    if not authz.verify_login(user, password):
+        raise CommandError("auth")
+    session["user"] = user   # this connection only
+    return f"OK {user}"
+
+
 def cmd_select(book, session, args):
+    logged_in_user(session)
     if len(args) != 1:
         raise CommandError("invalid")
     seat = book.book(args[0], current_user(session))
     return f"OK {seat}"
+
+
+def cmd_sold(book, session, args):
+    user = logged_in_user(session)
+    try:
+        authz.require_admin(user)   # server-side role check
+    except PermissionError:
+        raise CommandError("forbidden") from None
+    lines = [f"{seat} {owner}" for seat, owner in book.sold().items()]
+    return "\n".join(["OK", *lines, END_MARKER])
 
 
 def cmd_quit(book, session, args):
@@ -130,7 +169,9 @@ def cmd_quit(book, session, args):
 
 COMMANDS = {
     "LIST": cmd_list,
+    "LOGIN": cmd_login,
     "SELECT": cmd_select,
+    "SOLD": cmd_sold,
     "QUIT": cmd_quit,
 }
 
