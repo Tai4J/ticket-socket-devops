@@ -24,6 +24,7 @@ How to add a command (for #24, #25 and later work):
     Raise CommandError("code") to send "ERR code" back.
 """
 
+import logging
 import os
 import re
 import socketserver
@@ -45,10 +46,31 @@ DEFAULT_SELECT_LIMIT = 5     # at most 5 SELECT ...
 DEFAULT_SELECT_WINDOW = 10   # ... per 10 seconds, per user
 
 
+logger = logging.getLogger(__name__)
+
+
 def select_limiter_from_env():
-    """Build the SELECT rate limiter from TICKET_SELECT_LIMIT / _WINDOW."""
-    limit = int(os.environ.get("TICKET_SELECT_LIMIT", DEFAULT_SELECT_LIMIT))
-    window = float(os.environ.get("TICKET_SELECT_WINDOW", DEFAULT_SELECT_WINDOW))
+    """Build the SELECT rate limiter from TICKET_SELECT_LIMIT / _WINDOW.
+
+    A bad value (not a number, zero, negative) must not crash the import,
+    so log a clear warning and use the default for that value instead.
+    """
+    try:
+        limit = int(os.environ.get("TICKET_SELECT_LIMIT", DEFAULT_SELECT_LIMIT))
+        if limit < 1:
+            raise ValueError
+    except ValueError:
+        logger.warning("TICKET_SELECT_LIMIT must be a positive integer; using %d",
+                       DEFAULT_SELECT_LIMIT)
+        limit = DEFAULT_SELECT_LIMIT
+    try:
+        window = float(os.environ.get("TICKET_SELECT_WINDOW", DEFAULT_SELECT_WINDOW))
+        if not 0 < window < float("inf"):   # also rejects nan
+            raise ValueError
+    except ValueError:
+        logger.warning("TICKET_SELECT_WINDOW must be a positive number of seconds; using %d",
+                       DEFAULT_SELECT_WINDOW)
+        window = DEFAULT_SELECT_WINDOW
     return RateLimiter(limit, window)
 
 

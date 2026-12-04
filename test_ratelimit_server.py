@@ -22,6 +22,19 @@ LIMIT = 3      # 3 SELECT ...
 WINDOW = 60    # ... per 60 seconds
 
 
+def use_fresh_select_limiter(test, limiter=None):
+    """Give one test its own SELECT rate limiter (#25).
+
+    server.SELECT_LIMITER is shared by all connections, so without this the
+    SELECTs of earlier tests would count against later ones.
+    """
+    limiter = limiter or RateLimiter(1000, 60)
+    patcher = mock.patch.object(server, "SELECT_LIMITER", limiter)
+    patcher.start()
+    test.addCleanup(patcher.stop)
+    return limiter
+
+
 def session_for(user):
     return {"user": user, "guest_id": f"guest@{user}", "closing": False}
 
@@ -40,10 +53,7 @@ class RateLimitTestBase(unittest.TestCase):
         self.addCleanup(env.stop)
 
         # A new limiter for every test
-        self.limiter = RateLimiter(LIMIT, WINDOW)
-        patcher = mock.patch.object(server, "SELECT_LIMITER", self.limiter)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.limiter = use_fresh_select_limiter(self, RateLimiter(LIMIT, WINDOW))
 
         self.book = SeatBook(rows=2, cols=5)   # A1-A5, B1-B5
 
@@ -97,6 +107,16 @@ class LimiterFromEnvTest(unittest.TestCase):
             limiter = server.select_limiter_from_env()
         self.assertEqual(limiter.max_requests, 2)
         self.assertEqual(limiter.window_seconds, 1.5)
+
+    def test_bad_values_fall_back_to_defaults(self):
+        for env in [{"TICKET_SELECT_LIMIT": "abc"}, {"TICKET_SELECT_LIMIT": "0"},
+                    {"TICKET_SELECT_WINDOW": "abc"}, {"TICKET_SELECT_WINDOW": "-1"},
+                    {"TICKET_SELECT_WINDOW": "nan"}]:
+            with self.subTest(env=env), mock.patch.dict(os.environ, env, clear=True):
+                with self.assertLogs("server", level="WARNING"):
+                    limiter = server.select_limiter_from_env()
+                self.assertEqual(limiter.max_requests, server.DEFAULT_SELECT_LIMIT)
+                self.assertEqual(limiter.window_seconds, server.DEFAULT_SELECT_WINDOW)
 
 
 class RateLimitOverTcpTest(RateLimitTestBase):

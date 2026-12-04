@@ -8,7 +8,7 @@ from unittest import mock
 
 import authz
 import server
-from ratelimit import RateLimiter
+from test_ratelimit_server import use_fresh_select_limiter
 from server import SeatBook, handle_command
 
 # Test-only passwords. They exist only in the temporary users.json below,
@@ -44,11 +44,7 @@ class UsersFileMixin:
         patcher = mock.patch.dict(os.environ, {authz.USERS_FILE_ENV: self.users_path})
         patcher.start()
         self.addCleanup(patcher.stop)
-        # Each test gets its own SELECT rate limiter (#25), so SELECTs in
-        # earlier tests do not count against this one
-        limiter = mock.patch.object(server, "SELECT_LIMITER", RateLimiter(1000, 60))
-        limiter.start()
-        self.addCleanup(limiter.stop)
+        use_fresh_select_limiter(self)
 
     def tearDown(self):
         self.tmp.cleanup()
