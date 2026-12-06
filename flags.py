@@ -26,4 +26,4 @@ def is_enabled(flag_name, user_id, flags=None):
     flag = flags.get(flag_name)
     if not flag or not flag["enabled"]:  # kill switch; missing flag = OFF
         return False
-    return bucket(flag_name, user_id) < flag["rollout"]
+    return bucket(flag_name, user_id) < flag.get("rollout", 0)
