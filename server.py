@@ -230,6 +230,11 @@ def handle_command(book, session, line):
         return command(book, session, args)
     except CommandError as err:
         return f"ERR {err.code}"
+    except Exception:
+        # A bug in one command must not kill the connection without a reply.
+        # The client gets ERR internal; the traceback goes to the server log.
+        logger.exception("command %s failed", name)
+        return "ERR internal"
 
 
 # --------------------------------------------------------------------------
@@ -243,10 +248,12 @@ class Handler(socketserver.StreamRequestHandler):
         logger.info("Connection opened: %s:%s", host, port)
         try:
             while not session["closing"]:
-                raw = self.rfile.readline(MAX_LINE_BYTES + 1)
+                # Read a little more than allowed (room for \r\n), so we can tell
+                # 'exactly at the limit' from 'too long'.
+                raw = self.rfile.readline(MAX_LINE_BYTES + 3)
                 if not raw:
                     break                                   # client disconnected
-                if len(raw) > MAX_LINE_BYTES:
+                if len(raw.rstrip(b"\r\n")) > MAX_LINE_BYTES:
                     self.send("ERR line too long")
                     break
                 line = raw.decode("utf-8", errors="replace").strip()
