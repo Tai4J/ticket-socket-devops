@@ -265,6 +265,19 @@ class AddressTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     client.address_from_env({"TICKET_PORT": port})
 
+    def test_command_line_wins_over_bad_env(self):
+        # Review of #30: a bad TICKET_PORT must not block a valid --port
+        env = {"TICKET_HOST": "10.0.0.5", "TICKET_PORT": "abc"}
+        self.assertEqual(client.resolve_address("127.0.0.1", "9100", env),
+                         ("127.0.0.1", 9100))
+        self.assertEqual(client.resolve_address(None, "9100", env), ("10.0.0.5", 9100))
+
+    def test_bad_command_line_port_is_still_an_error(self):
+        for port in ["abc", "0", "70000", ""]:
+            with self.subTest(port=port):
+                with self.assertRaises(ValueError):
+                    client.resolve_address(None, port, {"TICKET_PORT": "9100"})
+
 
 def scripted(answers):
     """An input() replacement that returns the answers in order."""
@@ -440,6 +453,14 @@ class MainTest(unittest.TestCase):
         out = []
         self.assertEqual(client.main(["--port", "abc"], output=out.append), 2)
         self.assertIn("設定錯誤", out[0])
+
+    def test_port_argument_overrides_bad_env(self):
+        out = []
+        with mock.patch.dict(os.environ, {"TICKET_PORT": "abc"}):
+            code = client.main(["--port", str(self.free_port())], output=out.append)
+        # It got past the config check and tried to connect
+        self.assertEqual(code, 1)
+        self.assertIn("連不上伺服器", out[0])
 
     def test_full_session_against_real_server(self):
         use_test_users(self)

@@ -158,12 +158,22 @@ def describe_error(reply_line):
     return ERROR_MESSAGES.get(code, f"伺服器回報錯誤：{code or '(沒有說明)'}")
 
 
+def resolve_address(host=None, port=None, env=None):
+    """(host, port): --host / --port win; only values not given on the
+    command line come from TICKET_HOST / TICKET_PORT.
+
+    A bad TICKET_PORT therefore does not block a valid --port.
+    """
+    env = os.environ if env is None else env
+    host = host or env.get("TICKET_HOST", DEFAULT_HOST)
+    if port is None:
+        port = env.get("TICKET_PORT", str(DEFAULT_PORT))
+    return host, parse_port(port)
+
+
 def address_from_env(env=None):
     """(host, port) from TICKET_HOST / TICKET_PORT, same rules as server.py."""
-    env = os.environ if env is None else env
-    host = env.get("TICKET_HOST", DEFAULT_HOST)
-    port = parse_port(env.get("TICKET_PORT", str(DEFAULT_PORT)))
-    return host, port
+    return resolve_address(env=env)
 
 
 def parse_port(text):
@@ -323,11 +333,7 @@ def build_parser():
 def main(argv=None, input_func=input, output=print, password_func=read_password):
     args = build_parser().parse_args(argv)
     try:
-        host, port = address_from_env()
-        if args.host:
-            host = args.host
-        if args.port:
-            port = parse_port(args.port)
+        host, port = resolve_address(args.host, args.port)
     except ValueError as err:
         output(f"設定錯誤：{err}")
         return 2
