@@ -125,6 +125,7 @@ class SeatBook:
         seat = self.normalize(seat_raw)
         with self._lock:
             if seat in self._owner:
+                logger.info("Seat taken: seat=%s user=%s", seat, user)
                 raise CommandError("taken")
             self._owner[seat] = user
         return seat
@@ -239,15 +240,19 @@ class Handler(socketserver.StreamRequestHandler):
     def handle(self):
         host, port = self.client_address[:2]
         session = {"user": None, "guest_id": f"guest@{host}:{port}", "closing": False}
-        while not session["closing"]:
-            raw = self.rfile.readline(MAX_LINE_BYTES + 1)
-            if not raw:
-                break                                   # client disconnected
-            if len(raw) > MAX_LINE_BYTES:
-                self.send("ERR line too long")
-                break
-            line = raw.decode("utf-8", errors="replace").strip()
-            self.send(handle_command(self.server.book, session, line))
+        logger.info("Connection opened: %s:%s", host, port)
+        try:
+            while not session["closing"]:
+                raw = self.rfile.readline(MAX_LINE_BYTES + 1)
+                if not raw:
+                    break                                   # client disconnected
+                if len(raw) > MAX_LINE_BYTES:
+                    self.send("ERR line too long")
+                    break
+                line = raw.decode("utf-8", errors="replace").strip()
+                self.send(handle_command(self.server.book, session, line))
+        finally:
+            logger.info("Connection closed: %s:%s", host, port)
 
     def send(self, text):
         try:
@@ -272,6 +277,10 @@ def address_from_env():
 
 
 def main():
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s"
+    )
     address = address_from_env()
     with TicketServer(address) as server:
         print(f"Ticket server listening on {address[0]}:{address[1]} (Ctrl+C to stop)")

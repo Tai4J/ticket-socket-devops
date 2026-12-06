@@ -29,6 +29,14 @@ class FlagTests(unittest.TestCase):
     def test_missing_flag_defaults_off(self):
         self.assertFalse(flags.is_enabled("unknown", "alice", {}))
 
+    def test_missing_rollout_defaults_off(self):
+        config = {
+            "seat_map_view": {"enabled": True}
+        }
+        self.assertFalse(
+            flags.is_enabled("seat_map_view", "alice", config)
+        )
+
 
 class AuthTests(unittest.TestCase):
     def setUp(self):
