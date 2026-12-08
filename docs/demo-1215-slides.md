@@ -34,14 +34,14 @@ $env:TICKET_PORT=9100; python client.py
 
 Demo users in users.json: alice (user, sees the list), carol (user, sees the seat map), bob (admin). Get the demo passwords from the PM; they are not in the repo.
 
-1. Client 2 chooses `3` before logging in → "請先登入" (please log in first).
+1. Client 2 chooses `3` before logging in → "Please log in first".
 2. Client 2 logs in as alice, client 3 as carol (`1`).
 3. Both choose `2` (view seats): carol sees the seat map, alice the list (seat_map_view buckets by user).
-4. Both choose `3` and enter `A3` → one gets "選位成功：A3" (seat booked), the other "座位已被選走" (seat already taken).
+4. Both choose `3` and enter `A3` → one gets "Seat booked: A3", the other "Seat already taken".
 5. carol chooses `2` again → A3 now shows `[X]`.
-6. Enter `Z9` → "座位格式錯誤" (invalid seat format).
-7. alice chooses `3` three times within 10 seconds → by the third try she gets "操作太頻繁" (too many requests). Failed selects count too.
-8. alice chooses `4` → "沒有權限" (no permission). Client 3 logs in again as bob (`1`) and chooses `4` → the sold list.
+6. Enter `Z9` → "Invalid seat".
+7. alice chooses `3` three times within 10 seconds → by the third try she gets "Too many requests". Failed selects count too.
+8. alice chooses `4` → "Permission denied". Client 3 logs in again as bob (`1`) and chooses `4` → the sold list.
 9. `5` to quit.
 
 Backup plan: if the live demo fails, switch to pre-recorded screenshots (same steps).

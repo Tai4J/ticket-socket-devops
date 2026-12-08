@@ -25,28 +25,28 @@ MAX_LINE_BYTES = 1024          # server limit; we count the newline too, so
 END_MARKER = "END"
 MULTI_LINE_COMMANDS = {"LIST", "SOLD"}   # "OK", body lines, then "END"
 
-# Server error codes (the text after "ERR ") shown in Chinese.
+# Server error codes (the text after "ERR ") turned into messages for the user.
 ERROR_MESSAGES = {
-    "taken": "座位已被選走，請換一個座位",
-    "invalid": "座位格式錯誤，請輸入像 A3 這樣的座位（A1 到 E10）",
-    "login required": "請先登入（選單 1）",
-    "auth": "帳號或密碼錯誤",
-    "forbidden": "沒有權限，這個功能只有管理員能用",
-    "rate limited": "操作太頻繁，請稍等幾秒再試",
-    "unknown command": "伺服器還不支援這個指令",
-    "empty": "沒有輸入指令",
-    "line too long": "輸入太長，伺服器已中斷連線",
-    "internal": "伺服器內部錯誤，請再試一次；一直發生請通知工作人員",
+    "taken": "Seat already taken, please pick another seat",
+    "invalid": "Invalid seat, enter a seat like A3 (A1 to E10)",
+    "login required": "Please log in first (menu 1)",
+    "auth": "Wrong username or password",
+    "forbidden": "Permission denied: only admins can use this",
+    "rate limited": "Too many requests, please wait a few seconds and try again",
+    "unknown command": "The server does not support this command yet",
+    "empty": "No command entered",
+    "line too long": "Input too long, the server closed the connection",
+    "internal": "Internal server error, please try again; if it keeps happening, tell the staff",
 }
 
 MENU = """
-========== 搶票系統 ==========
-  1. 登入
-  2. 看座位
-  3. 選位
-  4. 查看已售（管理員）
-  5. 離開
-=============================="""
+========== Ticket Booking ==========
+  1. Log in
+  2. View seats
+  3. Select a seat
+  4. Sold seats (admin)
+  5. Quit
+===================================="""
 
 
 class ServerClosed(Exception):
@@ -154,8 +154,8 @@ def describe_error(reply_line):
     """Turn an 'ERR ...' line into a message for the user."""
     code = error_code(reply_line)
     if code is None:
-        return f"伺服器回應無法辨識：{reply_line}"
-    return ERROR_MESSAGES.get(code, f"伺服器回報錯誤：{code or '(沒有說明)'}")
+        return f"Unrecognized server reply: {reply_line}"
+    return ERROR_MESSAGES.get(code, f"Server error: {code or '(no details)'}")
 
 
 def resolve_address(host=None, port=None, env=None):
@@ -220,20 +220,20 @@ class Menu:
         """Loop until the user quits. Returns True if the session ended normally."""
         while True:
             self.output(MENU)
-            self.output(f"目前身分：{self.user or '訪客（尚未登入）'}")
+            self.output(f"Current user: {self.user or 'guest (not logged in)'}")
             try:
-                choice = self.input("請選擇 1-5：").strip()
+                choice = self.input("Choose 1-5: ").strip()
             except (EOFError, KeyboardInterrupt):
                 self.output("")
                 return self.quit()
             action = self.actions.get(choice)
             if action is None:
-                self.output("無效的選項，請輸入 1 到 5")
+                self.output("Invalid option, enter 1 to 5")
                 continue
             try:
                 done = action()
             except (EOFError, KeyboardInterrupt):
-                self.output("\n已取消")
+                self.output("\nCancelled")
                 continue
             if done:
                 return True
@@ -246,34 +246,34 @@ class Menu:
         try:
             reply = self.send(self.conn, line)
         except LineTooLong:
-            self.output("輸入太長，請重新輸入")
+            self.output("Input too long, please try again")
             return None
         if error_code(reply[0]) is not None:
             self.output(describe_error(reply[0]))
             return None
         if not is_ok(reply[0]):
             # Not our protocol: maybe another program is listening on this port.
-            self.output(f"伺服器回應無法辨識：{reply[0][:80]}（確認連到的是 server.py）")
+            self.output(f"Unrecognized server reply: {reply[0][:80]} (check that this is server.py)")
             return None
         return reply
 
     # ----- menu items (return True to end the session) -----
 
     def login(self):
-        user = self.ask("帳號：")
-        password = self.password("密碼：")
+        user = self.ask("Username: ")
+        password = self.password("Password: ")
         if not user or not password:
-            self.output("帳號和密碼都不能空白")
+            self.output("Username and password cannot be blank")
             return False
         if any(ch.isspace() for ch in user + password):
-            self.output("帳號和密碼不能有空白字元")
+            self.output("Username and password cannot contain spaces")
             return False
         reply = self.request(f"LOGIN {user} {password}")
         if reply is None:
             return False
         confirmed = reply[0][3:].strip() if reply[0].startswith("OK ") else user
         self.user = confirmed
-        self.output(f"登入成功：{confirmed}")
+        self.output(f"Logged in as {confirmed}")
         return False
 
     def show_seats(self):
@@ -282,7 +282,7 @@ class Menu:
             return False
         body = body_of(reply)
         if not body:
-            self.output("目前沒有空位")
+            self.output("No seats available")
             return False
         self.output("")
         for line in body:
@@ -290,15 +290,15 @@ class Menu:
         return False
 
     def select_seat(self):
-        seat = self.ask("想要的座位（例如 A3）：")
+        seat = self.ask("Seat you want (e.g. A3): ")
         if not seat:
-            self.output("請輸入座位")
+            self.output("Please enter a seat")
             return False
         reply = self.request(f"SELECT {seat}")
         if reply is None:
             return False
         got = reply[0][3:].strip() if reply[0].startswith("OK ") else seat.upper()
-        self.output(f"選位成功：{got}")
+        self.output(f"Seat booked: {got}")
         return False
 
     def show_sold(self):
@@ -307,7 +307,7 @@ class Menu:
             return False
         body = body_of(reply)
         if not body:
-            self.output("還沒有人買票")
+            self.output("No tickets sold yet")
             return False
         self.output("")
         for line in body:
@@ -319,7 +319,7 @@ class Menu:
             self.send(self.conn, "QUIT")
         except (ServerClosed, OSError):
             pass                     # leaving anyway
-        self.output("再見！")
+        self.output("Goodbye!")
         return True
 
 
@@ -335,25 +335,25 @@ def main(argv=None, input_func=input, output=print, password_func=read_password)
     try:
         host, port = resolve_address(args.host, args.port)
     except ValueError as err:
-        output(f"設定錯誤：{err}")
+        output(f"Config error: {err}")
         return 2
 
     try:
         conn = Connection.open(host, port)
     except OSError:
-        output(f"連不上伺服器 {host}:{port}，請先執行 python server.py，再確認位址和 port")
+        output(f"Cannot connect to the server at {host}:{port}. Start it with python server.py, then check the host and port")
         return 1
 
-    output(f"已連線到 {host}:{port}")
+    output(f"Connected to {host}:{port}")
     with conn:
         menu = Menu(conn, input_func=input_func, output=output, password_func=password_func)
         try:
             menu.run()
         except ServerClosed:
-            output("伺服器中斷了連線，請重新啟動 client")
+            output("The server closed the connection, please restart the client")
             return 1
         except OSError:
-            output("和伺服器的連線出問題（逾時或被中斷），請重新啟動 client")
+            output("Lost the connection to the server (timeout or reset), please restart the client")
             return 1
     return 0
 
