@@ -219,16 +219,16 @@ class ServerClosesMidReplyTest(unittest.TestCase):
 class ErrorMessageTest(unittest.TestCase):
     def test_every_known_code_is_translated(self):
         expected = {
-            "ERR taken": "座位已被選走",
-            "ERR invalid": "座位格式錯誤",
-            "ERR login required": "請先登入",
-            "ERR auth": "帳號或密碼錯誤",
-            "ERR forbidden": "沒有權限",
-            "ERR rate limited": "操作太頻繁",
-            "ERR unknown command": "不支援",
-            "ERR empty": "沒有輸入",
-            "ERR line too long": "輸入太長",
-            "ERR internal": "伺服器內部錯誤",
+            "ERR taken": "Seat already taken",
+            "ERR invalid": "Invalid seat",
+            "ERR login required": "Please log in first",
+            "ERR auth": "Wrong username or password",
+            "ERR forbidden": "Permission denied",
+            "ERR rate limited": "Too many requests",
+            "ERR unknown command": "does not support",
+            "ERR empty": "No command entered",
+            "ERR line too long": "Input too long",
+            "ERR internal": "Internal server error",
         }
         for line, phrase in expected.items():
             with self.subTest(line=line):
@@ -236,7 +236,7 @@ class ErrorMessageTest(unittest.TestCase):
 
     def test_unknown_code_is_shown_as_is(self):
         self.assertIn("seat on fire", client.describe_error("ERR seat on fire"))
-        self.assertIn("沒有說明", client.describe_error("ERR"))
+        self.assertIn("no details", client.describe_error("ERR"))
 
     def test_is_ok(self):
         self.assertTrue(client.is_ok("OK"))
@@ -303,15 +303,15 @@ class MenuWithServerTest(ServerTestCase):
         with mock.patch.object(server.flags, "is_enabled", return_value=False):
             finished, text = self.run_menu(["1", "alice", "2", "3", "a1", "2", "5"])
         self.assertTrue(finished)
-        self.assertIn("登入成功：alice", text)
+        self.assertIn("Logged in as alice", text)
         self.assertIn("Seat: A1", text)
-        self.assertIn("選位成功：A1", text)
+        self.assertIn("Seat booked: A1", text)
         self.assertEqual(self.book.sold(), {"A1": "alice"})
-        self.assertIn("再見", text)
+        self.assertIn("Goodbye", text)
 
     def test_select_before_login_asks_to_log_in(self):
         _, text = self.run_menu(["3", "A1", "5"])
-        self.assertIn("請先登入", text)
+        self.assertIn("Please log in first", text)
         self.assertEqual(self.book.sold(), {})
 
     def test_wrong_password(self):
@@ -319,19 +319,19 @@ class MenuWithServerTest(ServerTestCase):
         menu = Menu(self.connect(), input_func=scripted(["1", "alice", "5"]),
                     output=out.append, password_func=lambda prompt="": "nope")
         menu.run()
-        self.assertIn("帳號或密碼錯誤", "\n".join(out))
+        self.assertIn("Wrong username or password", "\n".join(out))
         self.assertIsNone(menu.user)
 
     def test_seat_already_taken_by_other_client(self):
         send_command(self.connect("bob"), "SELECT A2")
         _, text = self.run_menu(["1", "alice", "3", "A2", "5"])
-        self.assertIn("座位已被選走", text)
+        self.assertIn("Seat already taken", text)
 
     def test_bad_input_is_handled(self):
         _, text = self.run_menu(["1", "alice", "9", "3", "", "3", "Z9", "5"])
-        self.assertIn("無效的選項", text)
-        self.assertIn("請輸入座位", text)
-        self.assertIn("座位格式錯誤", text)
+        self.assertIn("Invalid option", text)
+        self.assertIn("Please enter a seat", text)
+        self.assertIn("Invalid seat", text)
         self.assertEqual(self.book.sold(), {})
 
     def test_sold_list_for_admin_only(self):
@@ -339,19 +339,19 @@ class MenuWithServerTest(ServerTestCase):
         _, admin_text = self.run_menu(["1", "bob", "4", "5"], user="bob")
         self.assertIn("A1 alice", admin_text)
         _, user_text = self.run_menu(["1", "alice", "4", "5"])
-        self.assertIn("沒有權限", user_text)
+        self.assertIn("Permission denied", user_text)
 
     def test_selecting_too_fast_is_rate_limited(self):
         use_fresh_select_limiter(self, RateLimiter(1, 60))
         _, text = self.run_menu(["1", "alice", "3", "A1", "3", "A2", "5"])
-        self.assertIn("選位成功：A1", text)
-        self.assertIn("操作太頻繁", text)
+        self.assertIn("Seat booked: A1", text)
+        self.assertIn("Too many requests", text)
         self.assertEqual(self.book.sold(), {"A1": "alice"})
 
     def test_end_of_input_quits_cleanly(self):
         finished, text = self.run_menu(["2"])         # then EOF (Ctrl+Z / Ctrl+D)
         self.assertTrue(finished)
-        self.assertIn("再見", text)
+        self.assertIn("Goodbye", text)
 
 
 class FakeServer:
@@ -382,28 +382,28 @@ class MenuWithFakeServerTest(unittest.TestCase):
         fake, text, menu = self.run_menu(["1", "alice", "5"],
                                          {"LOGIN": ["OK alice"], "QUIT": ["OK bye"]})
         self.assertEqual(fake.sent[0], "LOGIN alice secret")
-        self.assertIn("登入成功：alice", text)
-        self.assertIn("目前身分：alice", text)
+        self.assertIn("Logged in as alice", text)
+        self.assertIn("Current user: alice", text)
         self.assertEqual(menu.user, "alice")
 
     def test_login_wrong_password(self):
         _, text, menu = self.run_menu(["1", "alice", "5"], {"LOGIN": ["ERR auth"]})
-        self.assertIn("帳號或密碼錯誤", text)
+        self.assertIn("Wrong username or password", text)
         self.assertIsNone(menu.user)
 
     def test_login_rejects_blank_or_spaces_without_sending(self):
         fake, text, _ = self.run_menu(["1", "", "1", "al ice", "5"], {})
         self.assertEqual(fake.sent, ["QUIT"])
-        self.assertIn("不能空白", text)
-        self.assertIn("不能有空白字元", text)
+        self.assertIn("cannot be blank", text)
+        self.assertIn("cannot contain spaces", text)
 
     def test_select_requires_login(self):
         _, text, _ = self.run_menu(["3", "A1", "5"], {"SELECT": ["ERR login required"]})
-        self.assertIn("請先登入", text)
+        self.assertIn("Please log in first", text)
 
     def test_select_rate_limited(self):
         _, text, _ = self.run_menu(["3", "A1", "5"], {"SELECT": ["ERR rate limited"]})
-        self.assertIn("操作太頻繁", text)
+        self.assertIn("Too many requests", text)
 
     def test_sold_for_admin(self):
         _, text, _ = self.run_menu(["4", "5"],
@@ -413,20 +413,20 @@ class MenuWithFakeServerTest(unittest.TestCase):
 
     def test_sold_empty(self):
         _, text, _ = self.run_menu(["4", "5"], {"SOLD": ["OK", "END"]})
-        self.assertIn("還沒有人買票", text)
+        self.assertIn("No tickets sold yet", text)
 
     def test_reply_that_is_not_our_protocol_is_not_a_success(self):
         # e.g. another program (a web server) is listening on the port
         _, text, _ = self.run_menu(["3", "A1", "2", "5"],
                                    {"SELECT": ["HTTP/1.1 400 Bad Request"],
                                     "LIST": ["OKAY"]})
-        self.assertIn("伺服器回應無法辨識", text)
-        self.assertNotIn("選位成功", text)
-        self.assertNotIn("目前沒有空位", text)
+        self.assertIn("Unrecognized server reply", text)
+        self.assertNotIn("Seat booked", text)
+        self.assertNotIn("No seats available", text)
 
     def test_sold_forbidden_for_normal_user(self):
         _, text, _ = self.run_menu(["4", "5"], {"SOLD": ["ERR forbidden"]})
-        self.assertIn("沒有權限", text)
+        self.assertIn("Permission denied", text)
 
     def test_quit_when_server_already_gone(self):
         def broken(conn, line):
@@ -434,7 +434,7 @@ class MenuWithFakeServerTest(unittest.TestCase):
         out = []
         menu = Menu(conn=None, input_func=scripted(["5"]), output=out.append, send=broken)
         self.assertTrue(menu.run())
-        self.assertIn("再見！", out)
+        self.assertIn("Goodbye!", out)
 
 
 class MainTest(unittest.TestCase):
@@ -447,12 +447,12 @@ class MainTest(unittest.TestCase):
         out = []
         code = client.main(["--port", str(self.free_port())], output=out.append)
         self.assertEqual(code, 1)
-        self.assertIn("連不上伺服器", out[0])
+        self.assertIn("Cannot connect to the server", out[0])
 
     def test_bad_port_argument(self):
         out = []
         self.assertEqual(client.main(["--port", "abc"], output=out.append), 2)
-        self.assertIn("設定錯誤", out[0])
+        self.assertIn("Config error", out[0])
 
     def test_port_argument_overrides_bad_env(self):
         out = []
@@ -460,7 +460,7 @@ class MainTest(unittest.TestCase):
             code = client.main(["--port", str(self.free_port())], output=out.append)
         # It got past the config check and tried to connect
         self.assertEqual(code, 1)
-        self.assertIn("連不上伺服器", out[0])
+        self.assertIn("Cannot connect to the server", out[0])
 
     def test_full_session_against_real_server(self):
         use_test_users(self)
@@ -473,9 +473,9 @@ class MainTest(unittest.TestCase):
                                output=out.append, password_func=password_for("alice"))
         self.assertEqual(code, 0)
         text = "\n".join(out)
-        self.assertIn(f"已連線到 {host}:{port}", text)
-        self.assertIn("登入成功：alice", text)
-        self.assertIn("選位成功：A3", text)
+        self.assertIn(f"Connected to {host}:{port}", text)
+        self.assertIn("Logged in as alice", text)
+        self.assertIn("Seat booked: A3", text)
 
     def test_server_stops_during_session(self):
         # A tiny stand-in server: answers the first command, then goes away.
@@ -497,8 +497,8 @@ class MainTest(unittest.TestCase):
         thread.join(timeout=5)
         text = "\n".join(out)
         self.assertEqual(code, 1)
-        self.assertIn("選位成功：A1", text)
-        self.assertIn("伺服器中斷了連線", text)
+        self.assertIn("Seat booked: A1", text)
+        self.assertIn("The server closed the connection", text)
         self.assertNotIn("Traceback", text)
 
 
