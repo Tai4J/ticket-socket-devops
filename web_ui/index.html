@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ticket-socket · Seat booking</title>
+<style>
+/* Same palette as the A13 slides: paper, navy, burnt orange */
+:root{--paper:#F7F5EF;--card:#FFFDF8;--ink:#14213D;--muted:#4E5A6B;--line:#B9B09C;--red:#B04A12;--soft:#F2A65A;--ok:#2E7D4F;--sold:#D9D3C4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "Segoe UI","Noto Sans TC",system-ui,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 32px;background:var(--ink);color:#F3EFE6}
+header h1{margin:0;font-size:24px;letter-spacing:.01em}
+header h1 span{color:var(--soft)}
+.who{font-size:15px;padding:6px 14px;border:1.5px solid rgba(243,239,230,.5);border-radius:999px}
+.who b{color:var(--soft)}
+main{display:grid;grid-template-columns:340px 1fr;gap:28px;padding:28px 32px;max-width:1320px;margin:0 auto}
+.card{background:var(--card);border:2px solid var(--ink);border-radius:14px;padding:22px}
+.card h2{margin:0 0 14px;font-size:18px}
+.card h2::before{content:"";display:inline-block;width:28px;height:3px;background:var(--red);vertical-align:middle;margin-right:10px}
+label{display:block;font-size:14px;color:var(--muted);margin:10px 0 4px}
+input{width:100%;font:inherit;padding:10px 12px;border:1.5px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+input:focus{outline:2px solid var(--soft);border-color:var(--ink)}
+button{font:inherit;font-weight:600;cursor:pointer;border-radius:8px;padding:10px 14px;border:2px solid var(--ink);background:var(--ink);color:#fff}
+button.ghost{background:transparent;color:var(--ink)}
+button:focus-visible{outline:3px solid var(--soft);outline-offset:2px}
+.row{display:flex;gap:10px;margin-top:14px}.row>*{flex:1}
+.side{display:flex;flex-direction:column;gap:20px}
+#log{list-style:none;margin:0;padding:0;max-height:300px;overflow:auto;font-size:14px}
+#log li{padding:8px 0 8px 12px;border-left:4px solid var(--line);margin-bottom:6px;background:#fff;border-radius:0 6px 6px 0}
+#log li.ok{border-color:var(--ok)}#log li.err{border-color:var(--red)}
+#log time{color:var(--muted);font-size:12px;margin-right:8px}
+.stage{text-align:center;margin:0 auto 22px;width:70%;padding:10px;border:2px solid var(--ink);border-radius:0 0 40px 40px;font-weight:700;letter-spacing:.3em;color:var(--muted)}
+.grid{display:grid;grid-template-columns:36px repeat(10,1fr);gap:10px;align-items:center}
+.lab{text-align:center;font-weight:700;color:var(--muted);font-size:14px}
+.seat{aspect-ratio:1;min-height:44px;border:2px solid var(--ink);background:#fff;color:var(--ink);border-radius:10px 10px 6px 6px;padding:0;font-size:14px;font-weight:700;transition:transform .12s}
+.seat:hover:not(:disabled){transform:translateY(-2px);background:#FFF1E4}
+.seat.sold{background:var(--sold);border-color:var(--sold);color:#7A7466;cursor:not-allowed}
+.seat.mine{background:var(--red);border-color:var(--red);color:#fff;cursor:default}
+.seat.flash{animation:fl .6s}
+@keyframes fl{0%{box-shadow:0 0 0 0 var(--soft)}100%{box-shadow:0 0 0 14px transparent}}
+.legend{display:flex;gap:22px;margin-top:20px;font-size:14px;color:var(--muted);flex-wrap:wrap;align-items:center}
+.legend i{display:inline-block;width:18px;height:18px;border:2px solid var(--ink);border-radius:5px;vertical-align:-3px;margin-right:6px;background:#fff}
+.legend i.s{background:var(--sold);border-color:var(--sold)}.legend i.m{background:var(--red);border-color:var(--red)}
+.flag{margin-left:auto;font-size:13px;padding:4px 10px;border:1.5px dashed var(--muted);border-radius:6px}
+#soldBox{margin-top:16px;display:none}
+#soldBox table{width:100%;border-collapse:collapse;font-size:14px}
+#soldBox th,#soldBox td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+#soldBox th{color:var(--red)}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(120px);background:var(--ink);color:#fff;padding:14px 22px;border-radius:10px;font-weight:600;transition:transform .25s;border-left:8px solid var(--soft);max-width:90vw}
+.toast.show{transform:translateX(-50%) translateY(0)}
+.toast.err{border-left-color:#FF8A7A}
+#listWrap{display:none}
+#listWrap p{margin:0 0 14px;color:var(--muted)}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+#list button{display:flex;justify-content:space-between;background:#fff;color:var(--ink);border:1.5px solid var(--line);font-weight:500;text-align:left}
+#list button:hover{border-color:var(--ink);background:#FFF1E4}
+#list button span{color:var(--red);font-weight:700}
+#list button.sold{background:var(--sold);border-color:var(--sold);color:#7A7466;cursor:not-allowed}
+#list button.sold span{color:#7A7466}
+#list button.mine{background:var(--red);border-color:var(--red);color:#fff;cursor:default}
+#list button.mine span{color:#fff}
+.mineList{margin-top:14px;font-size:14px;color:var(--muted)}
+.viewtag{display:inline-block;font-size:13px;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--ink);color:#fff;margin-left:10px;vertical-align:middle}
+.viewtag.list{background:var(--muted)}
+.locked{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:420px;border:2px dashed var(--line);border-radius:12px;color:var(--muted);text-align:center}
+.locked b{font-size:22px;color:var(--ink)}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>ticket<span>-</span>socket · Seat booking</h1>
+  <div class="who" id="who">Guest (not logged in)</div>
+</header>
+<main>
+  <div class="side">
+    <section class="card">
+      <h2>Log in</h2>
+      <form id="loginForm" autocomplete="off">
+        <label for="user">Username</label><input id="user" placeholder="alice">
+        <label for="pw">Password</label><input id="pw" type="password">
+        <div class="row"><button type="submit">Log in</button></div>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Actions</h2>
+      <div class="row"><button class="ghost" id="refresh">Refresh seats</button><button class="ghost" id="soldBtn">Sold list (admin)</button></div>
+      <div id="soldBox"></div>
+    </section>
+    <section class="card">
+      <h2>Server replies</h2>
+      <ul id="log"></ul>
+    </section>
+  </div>
+  <section class="card">
+    <h2>Pick a seat <span class="viewtag" id="viewtag" style="display:none">…</span></h2>
+    <div id="locked" class="locked"><b>Log in to see the seats</b><span>The seat map or list appears after you log in on the left.</span></div>
+    <div id="seatArea" style="display:none">
+    <div id="mapWrap"><div class="stage">STAGE</div>
+    <div class="grid" id="grid"></div></div>
+    <div id="listWrap"><p>All seats as a plain list (no seat map)</p><div id="list"></div><div class="mineList" id="mineList"></div></div>
+    <div class="legend" id="legend"><span><i></i>Available</span><span><i class="s"></i>Sold</span><span><i class="m"></i>Booked by you</span><span class="flag" id="flag">View: …</span></div>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+{
+const ROWS = "ABCDE".split(""), COLS = 10;
+const MSG = {
+  "taken": "Seat already taken, please pick another seat",
+  "invalid": "Invalid seat",
+  "login required": "Please log in first",
+  "auth": "Wrong username or password",
+  "forbidden": "Permission denied: only admins can use this",
+  "rate limited": "Too many requests, please wait a few seconds and try again",
+  "unknown command": "The server does not support this command",
+  "internal": "Internal server error, please try again"
+};
+const sid = Math.random().toString(36).slice(2) + Date.now().toString(36);
+const mine = new Set();
+let user = null, sold = new Set();
+const $ = id => document.getElementById(id);
+
+async function ask(line) {
+  const r = await fetch("/api/cmd", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({sid, line})});
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || "bridge error");
+  return data.lines;
+}
+function errText(first) { const code = first.slice(4); return MSG[code] || first; }
+
+function log(text, kind) {
+  const li = document.createElement("li");
+  li.className = kind || "";
+  const t = document.createElement("time"); t.textContent = new Date().toLocaleTimeString();
+  li.append(t, document.createTextNode(text));
+  $("log").prepend(li);
+}
+let tt;
+function toast(text, bad) {
+  const el = $("toast"); el.textContent = text; el.className = "toast show" + (bad ? " err" : "");
+  clearTimeout(tt); tt = setTimeout(() => el.className = "toast", 2600);
+}
+
+// Build the grid once
+const grid = $("grid");
+grid.append(Object.assign(document.createElement("div"), {className: "lab"}));
+for (let c = 1; c <= COLS; c++) grid.append(Object.assign(document.createElement("div"), {className: "lab", textContent: c}));
+for (const r of ROWS) {
+  grid.append(Object.assign(document.createElement("div"), {className: "lab", textContent: r}));
+  for (let c = 1; c <= COLS; c++) {
+    const b = document.createElement("button");
+    b.className = "seat"; b.id = "s-" + r + c; b.textContent = r + c;
+    b.setAttribute("aria-label", "Seat " + r + c);
+    b.addEventListener("click", () => select(r + c));
+    grid.append(b);
+  }
+}
+
+function parseList(lines) {
+  // Map view (flag on): rows like "A [ ] [X] ..."; list view (flag off): "Seat: A1" for free seats only
+  const body = lines.slice(1);
+  const all = ROWS.flatMap(r => Array.from({length: COLS}, (_, i) => r + (i + 1)));
+  if (body.some(l => l.startsWith("Seat:"))) {
+    const free = new Set(body.filter(l => l.startsWith("Seat:")).map(l => l.slice(5).trim()));
+    return {view: "list", sold: new Set(all.filter(s => !free.has(s)))};
+  }
+  const s = new Set();
+  let mapRows = 0;
+  for (const l of body) {
+    const m = /^([A-Z])\s/.exec(l);
+    if (!m) continue;
+    mapRows++;
+    (l.match(/\[.\]/g) || []).forEach((cell, i) => { if (cell === "[X]") s.add(m[1] + (i + 1)); });
+  }
+  if (!mapRows && body.length === 0) return {view: "list", sold: new Set(all)};  // no free seats
+  return {view: "map", sold: s};
+}
+
+let view = "map";
+function paint() {
+  const isMap = view === "map";
+  $("mapWrap").style.display = isMap ? "block" : "none";
+  $("legend").style.display = isMap ? "flex" : "none";
+  $("listWrap").style.display = isMap ? "none" : "block";
+  $("viewtag").textContent = isMap ? "Seat map · flag ON" : "List · flag OFF";
+  $("viewtag").className = "viewtag" + (isMap ? "" : " list");
+  if (!isMap) {
+    const list = $("list"); list.innerHTML = "";
+    for (const r of ROWS) for (let c = 1; c <= COLS; c++) {
+      const id = r + c, isMine = mine.has(id), isSold = sold.has(id) && !isMine;
+      const b = document.createElement("button");
+      b.append("Seat: " + id, Object.assign(document.createElement("span"), {textContent: isMine ? "Yours" : isSold ? "Sold" : "Book"}));
+      b.className = isMine ? "mine" : isSold ? "sold" : "";
+      b.disabled = isMine || isSold;
+      if (!b.disabled) b.addEventListener("click", () => select(id));
+      list.append(b);
+    }
+    
+    $("mineList").textContent = mine.size ? "Booked by you: " + [...mine].join(", ") : "";
+  }
+  for (const r of ROWS) for (let c = 1; c <= COLS; c++) {
+    const id = r + c, b = $("s-" + id);
+    const isMine = mine.has(id), isSold = sold.has(id) && !isMine;
+    b.className = "seat" + (isMine ? " mine" : isSold ? " sold" : "");
+    b.disabled = isSold || isMine;
+  }
+}
+
+async function refresh(quiet) {
+  if (!user) return;            // seats are shown only after login
+  try {
+    const lines = await ask("LIST");
+    if (!lines[0].startsWith("OK")) { if (!quiet) log(errText(lines[0]), "err"); return false; }
+    const p = parseList(lines);
+    const before = sold; sold = p.sold;
+    for (const s of sold) if (!before.has(s) && before.size) { const b = $("s-" + s); b.classList.add("flash"); }
+    view = p.view;
+    $("flag").textContent = "Server view: seat map (seat_map_view ON)";
+    paint();
+    return true;
+  } catch (e) { if (!quiet) { log(e.message, "err"); toast(e.message, true); } return false; }
+}
+
+async function select(seat) {
+  try {
+    const lines = await ask("SELECT " + seat);
+    if (lines[0].startsWith("OK")) {
+      const got = lines[0].slice(3).trim() || seat;
+      mine.add(got); log("Seat booked: " + got, "ok"); toast("Seat booked: " + got);
+    } else {
+      const m = errText(lines[0]); log(seat + " → " + m, "err"); toast(m, true);
+    }
+    await refresh(true);
+  } catch (e) { log(e.message, "err"); toast(e.message, true); }
+}
+
+$("loginForm").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const u = $("user").value.trim(), p = $("pw").value;
+  if (!u || !p) return toast("Username and password cannot be blank", true);
+  if (/\s/.test(u + p)) return toast("Username and password cannot contain spaces", true);
+  try {
+    const lines = await ask("LOGIN " + u + " " + p);
+    $("pw").value = "";
+    if (lines[0].startsWith("OK")) {
+      user = lines[0].slice(3).trim() || u; mine.clear();
+      $("who").innerHTML = ""; $("who").append("Logged in as ", Object.assign(document.createElement("b"), {textContent: user}));
+      log("Logged in as " + user, "ok"); toast("Logged in as " + user);
+      $("soldBox").style.display = "none";
+      $("locked").style.display = "none"; $("seatArea").style.display = "block"; $("viewtag").style.display = "";
+      refresh(true);
+    } else { const m = errText(lines[0]); log(m, "err"); toast(m, true); }
+  } catch (e) { log(e.message, "err"); toast(e.message, true); }
+});
+
+$("refresh").addEventListener("click", async () => {
+  if (!user) return toast("Please log in first", true);
+  const btn = $("refresh"); btn.disabled = true; btn.textContent = "Refreshing…";
+  const ok = await refresh(false);
+  btn.disabled = false; btn.textContent = "Refresh seats";
+  if (ok) {
+    const free = ROWS.length * COLS - sold.size;
+    const msg = "Seats updated: " + free + " available, " + sold.size + " sold";
+    log(msg, "ok"); toast(msg);
+  }
+});
+$("soldBtn").addEventListener("click", async () => {
+  try {
+    const lines = await ask("SOLD");
+    const box = $("soldBox");
+    if (!lines[0].startsWith("OK")) { const m = errText(lines[0]); log(m, "err"); toast(m, true); box.style.display = "none"; return; }
+    const rows = lines.slice(1).filter(l => l.trim());
+    box.innerHTML = "";
+    if (!rows.length) { box.textContent = "No tickets sold yet"; }
+    else {
+      const t = document.createElement("table");
+      t.innerHTML = "<tr><th>Seat</th><th>User</th></tr>";
+      for (const r of rows) { const [s, u] = r.split(/\s+/); const tr = t.insertRow(); tr.insertCell().textContent = s; tr.insertCell().textContent = u || ""; }
+      box.append(t);
+    }
+    box.style.display = "block";
+    log("Sold list: " + rows.length + " seat(s)", "ok");
+  } catch (e) { log(e.message, "err"); toast(e.message, true); }
+});
+
+
+window.addEventListener("pagehide", () => navigator.sendBeacon("/api/close", new Blob([JSON.stringify({sid})], {type: "application/json"})));
+refresh(false);
+setInterval(() => refresh(true), 2000);   // other windows' bookings show up within 2 s
+}
+</script>
+</body>
+</html>
